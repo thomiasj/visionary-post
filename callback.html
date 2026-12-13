@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Signing in: Visionary Post</title>
+<style>
+  body { margin:0 auto; max-width:760px; padding:24px; font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#16131f; }
+  h1 { font-size:32px; }
+  footer { margin-top:40px; border-top:1px solid #e6e3f0; padding-top:16px; font-size:15px; display:flex; gap:18px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<p><a href="./">Visionary Post</a></p>
+<h1 id="title">Signing you in</h1>
+<p id="msg">Finishing your TikTok sign-in…</p>
+
+<footer>
+  <a href="./">Home</a>
+  <a href="terms.html">Terms of Service</a>
+  <a href="privacy.html">Privacy Policy</a>
+</footer>
+
+<script>
+(function () {
+  // TikTok sends the user back here after Login Kit sign-in with ?code=...&state=...
+  // or ?error=...&error_description=... This page holds no keys or secrets.
+  var q = new URLSearchParams(window.location.search);
+  var code = q.get("code"), state = q.get("state"), err = q.get("error");
+  var title = document.getElementById("title"), msg = document.getElementById("msg");
+
+  // Take the one-time code out of the address bar and browser history right away.
+  if (window.location.search) {
+    history.replaceState(null, "", window.location.pathname);
+  }
+
+  if (err) {
+    title.textContent = "Sign-in didn't finish";
+    msg.textContent = "TikTok said: " + (q.get("error_description") || err) +
+      ". You can close this tab and try connecting again.";
+    return;
+  }
+  if (!code || !state) {
+    title.textContent = "Nothing to finish here";
+    msg.textContent = "This page is where TikTok sends you after you connect your account. Start from the Visionary Post app.";
+    return;
+  }
+
+  // Hand the code back to the Visionary Post window that started sign-in.
+  // The app checks the state value and swaps the code for tokens on our server.
+  if (window.opener && !window.opener.closed) {
+    window.opener.postMessage({ type: "visionary-post-tiktok-auth", code: code, state: state },
+                              window.location.origin);
+    title.textContent = "You're connected";
+    msg.textContent = "Your TikTok account is linked to Visionary Post. You can close this tab.";
+    setTimeout(function () { window.close(); }, 1500);
+  } else {
+    title.textContent = "Almost done";
+    msg.textContent = "Go back to the Visionary Post window to finish connecting your account.";
+  }
+})();
+</script>
+</body>
+</html>
