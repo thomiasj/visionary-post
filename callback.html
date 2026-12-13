@@ -44,22 +44,37 @@
   }
   if (!code || !state) {
     title.textContent = "Nothing to finish here";
-    msg.textContent = "This page is where TikTok sends you after you connect your account. Start from the Visionary Post app.";
+    msg.innerHTML = 'This page is where TikTok sends you after you connect your account. Start from the <a href="app.html">Visionary Post app</a>.';
     return;
   }
 
-  // Hand the code back to the Visionary Post window that started sign-in.
-  // The app checks the state value and swaps the code for tokens on our server.
-  if (window.opener && !window.opener.closed) {
-    window.opener.postMessage({ type: "visionary-post-tiktok-auth", code: code, state: state },
-                              window.location.origin);
-    title.textContent = "You're connected";
-    msg.textContent = "Your TikTok account is linked to Visionary Post. You can close this tab.";
-    setTimeout(function () { window.close(); }, 1500);
-  } else {
-    title.textContent = "Almost done";
-    msg.textContent = "Go back to the Visionary Post window to finish connecting your account.";
+  // Check the state matches the one this browser made when sign-in started.
+  var expected = sessionStorage.getItem("vp_state");
+  sessionStorage.removeItem("vp_state");
+  if (!expected || expected !== state) {
+    sessionStorage.setItem("vp_signin_error", "Sign-in couldn't be confirmed. Please try again.");
+    window.location.replace("app.html");
+    return;
   }
+
+  // Swap the one-time code for a sign-in that lives only in this browser tab.
+  fetch("https://rbkdrbbezbueqbhdtkpf.supabase.co/functions/v1/visionary-post/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code })
+  }).then(function (r) { return r.json(); }).then(function (t) {
+    if (t.access_token) {
+      sessionStorage.setItem("vp_token", t.access_token);
+      title.textContent = "You're connected";
+      msg.textContent = "Taking you to Visionary Post…";
+    } else {
+      sessionStorage.setItem("vp_signin_error", "TikTok sign-in didn't finish: " + (t.description || t.error || "unknown error") + ".");
+    }
+    window.location.replace("app.html");
+  }).catch(function () {
+    sessionStorage.setItem("vp_signin_error", "Couldn't reach Visionary Post to finish sign-in. Please try again.");
+    window.location.replace("app.html");
+  });
 })();
 </script>
 </body>
