@@ -140,6 +140,7 @@
     </label>
     <video id="preview" controls playsinline hidden></video>
     <p id="fileNote" class="note bad" hidden></p>
+    <p id="specNote" class="note muted" hidden></p>
     <div class="cover" id="coverBox" hidden>
       <h3>Cover</h3>
       <p class="note muted">The cover is the picture people see on your profile before they tap the video.</p>
@@ -236,7 +237,7 @@ const PRIVACY_NAMES = {
 
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem("vp_token");
-let creator = null, file = null, duration = 0, busy = false;
+let creator = null, file = null, duration = 0, busy = false, specs = null, specProblems = [], specsReady = Promise.resolve();
 let upFile = null, coverMs = 0, coverImage = null;
 
 async function call(path, body, opts = {}) {
@@ -333,7 +334,8 @@ async function loadCreator() {
 $("file").onchange = () => {
   const f = $("file").files[0];
   $("fileNote").hidden = true;
-  file = null; duration = 0;
+  file = null; duration = 0; specs = null; specProblems = [];
+  $("specNote").hidden = true;
   if (!f) { $("preview").hidden = true; $("coverBox").hidden = true; refresh(); return; }
   if (f.size > MAX) {
     $("fileNote").textContent = "This file is over 64 MB. Choose a smaller clip.";
@@ -344,8 +346,60 @@ $("file").onchange = () => {
   v.src = URL.createObjectURL(f);
   v.hidden = false;
   v.onloadedmetadata = () => { duration = v.duration; setupCover(); refresh(); };
+  specsReady = checkSpecs(f);
   loadCreator();
 };
+
+// ---- What's inside the file, checked against TikTok's upload specs ----
+// TikTok's media transfer guide: MP4/MOV/WebM; H.264, H.265, VP8 or VP9; 23 to 60 frames per second; 360 to 4096 pixels a side.
+async function readSpecs(blob) {
+  const MB = await import("./vendor/mediabunny.min.mjs");
+  const input = new MB.Input({ source: new MB.BlobSource(blob), formats: MB.ALL_FORMATS });
+  const fmt = await input.getFormat();
+  const v = await input.getPrimaryVideoTrack();
+  const a = await input.getPrimaryAudioTrack();
+  const s = { container: fmt.name };
+  if (v) {
+    s.vcodec = await v.getCodec();
+    s.w = await v.getDisplayWidth(); s.h = await v.getDisplayHeight();
+    const fr = await v.computeFrameRateMetrics();
+    s.fps = fr.bestGuessFrameRate; s.minFps = fr.minFrameRate; s.maxFps = fr.maxFrameRate; s.steady = !!fr.frameRateIsConstant;
+    try { const dc = await v.getDecoderConfig(); s.codecString = dc && dc.codec; } catch (e) {}
+  }
+  if (a) { s.acodec = await a.getCodec(); }
+  return s;
+}
+
+function specIssues(s) {
+  const out = [];
+  if (!s.vcodec) { out.push("no video track"); return out; }
+  if (!["avc", "hevc", "vp8", "vp9"].includes(s.vcodec)) out.push(s.vcodec + " video, which TikTok doesn't take");
+  if (s.vcodec === "hevc" && s.codecString && /^(hev1|hvc1)\.2\./.test(s.codecString)) out.push("10-bit H.265, which many players can't show");
+  const fps = s.fps || 0;
+  if (fps > 60.5 || fps < 23) out.push(Math.round(fps) + " frames per second (TikTok takes 23 to 60)");
+  else if (!s.steady && s.minFps && s.minFps < 23) out.push("an uneven frame rate that drops to " + Math.round(s.minFps) + " frames per second");
+  if (s.w < 360 || s.h < 360 || s.w > 4096 || s.h > 4096) out.push(s.w + "x" + s.h + " pixels (TikTok takes 360 to 4096 a side)");
+  if (s.acodec && !["aac", "mp3", "opus", "vorbis"].includes(s.acodec)) out.push(s.acodec + " sound");
+  return out;
+}
+
+async function checkSpecs(f) {
+  try {
+    const s = await readSpecs(f);
+    if (file !== f) return;
+    specs = s; specProblems = specIssues(s);
+    const name = { avc: "H.264", hevc: "H.265", vp8: "VP8", vp9: "VP9", av1: "AV1" }[s.vcodec] || s.vcodec || "no video";
+    let line = "This file: " + s.w + "x" + s.h + ", " + name + ", " + (s.fps ? Math.round(s.fps) : "?") + " fps" + (s.steady ? "" : " (uneven)") + ", " + (s.acodec ? s.acodec.toUpperCase() + " sound" : "no sound") + ".";
+    if (specProblems.length) line += " It has " + specProblems.join(", ") + ". When you post, it's rebuilt here in your browser as H.264 at a steady 30 fps so TikTok can play it.";
+    $("specNote").textContent = line;
+    $("specNote").hidden = false;
+  } catch (e) {
+    if (file !== f) return;
+    specs = null; specProblems = [];
+    $("specNote").textContent = "Couldn't read what's inside this file, so it will be sent as it is.";
+    $("specNote").hidden = false;
+  }
+}
 
 // ---- Cover ----
 const INTRO_SEC = 1;          // how long a custom cover picture opens the video
@@ -418,8 +472,10 @@ $("coverClear").onclick = () => {
   showFrameMode(); seekCover(Number($("coverRange").value)); refresh();
 };
 
-// Build a new MP4: the cover picture for INTRO_SEC, then the original clip and its sound.
-async function buildCoverVideo(src, img, onPct) {
+// Build a new MP4 that TikTok can play: H.264 at a steady 30 fps with AAC sound.
+// With a cover picture, the picture opens the video for INTRO_SEC; without one, it's just the clip, re-timed.
+async function buildVideo(src, img, onPct) {
+  const intro = img ? INTRO_SEC : 0;
   const MB = await import("./vendor/mediabunny.min.mjs");
   const input = new MB.Input({ source: new MB.BlobSource(src), formats: MB.ALL_FORMATS });
   const vTrack = await input.getPrimaryVideoTrack();
@@ -432,7 +488,7 @@ async function buildCoverVideo(src, img, onPct) {
   const fpsGuess = 30;
 
   // Keep the result under TikTok's 64 MB limit.
-  const bitrate = Math.max(1500000, Math.min(8000000, Math.floor((55 * 8 * 1e6) / (total + INTRO_SEC)) - 192000));
+  const bitrate = Math.max(1500000, Math.min(8000000, Math.floor((55 * 8 * 1e6) / (total + intro)) - 192000));
   if (!(await MB.canEncodeVideo("avc", { width: W, height: H, bitrate }))) throw new Error("This computer's browser can't encode H.264 video at " + W + "x" + H + ".");
   const vSource = new MB.VideoSampleSource({ codec: "avc", bitrate, keyFrameInterval: 2, sizeChangeBehavior: "contain" });
   const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: "in-memory" }), target: new MB.BufferTarget() });
@@ -449,33 +505,40 @@ async function buildCoverVideo(src, img, onPct) {
   await output.start();
 
   // The opening picture, letterboxed to the clip's size.
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const s = Math.min(W / img.naturalWidth, H / img.naturalHeight);
-  ctx.drawImage(img, (W - img.naturalWidth * s) / 2, (H - img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
+  let c = null;
+  if (img) {
+    c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    const s = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+    ctx.drawImage(img, (W - img.naturalWidth * s) / 2, (H - img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
+  }
 
   const videoJob = (async () => {
     const step = 1 / fpsGuess;
-    for (let t = 0; t < INTRO_SEC - 1e-6; t += step) {
-      const fr = new MB.VideoSample(c, { timestamp: t, duration: step });
-      await vSource.add(fr); fr.close();
+    let n = 0;
+    if (c) {
+      for (; n * step < intro - 1e-6; n++) {
+        const fr = new MB.VideoSample(c, { timestamp: n * step, duration: step });
+        await vSource.add(fr); fr.close();
+      }
     }
-    for await (const smp of new MB.VideoSampleSink(vTrack).samples()) {
-      smp.setTimestamp(INTRO_SEC + smp.timestamp - first);
-      await vSource.add(smp);
-      onPct(Math.min(99, Math.floor(((smp.timestamp - INTRO_SEC) / total) * 100)));
-      smp.close();
-    }
+    // Re-time the clip onto a steady 30 fps grid: each tick shows the newest frame at or before it.
+    // This drops extra frames from fast clips and repeats frames where a clip's rate is uneven.
+    await retime(new MB.VideoSampleSink(vTrack).samples(), (smp) => intro + smp.timestamp - first, n, step, intro + total,
+      async (smp, t) => { const cl = smp.clone(); cl.setTimestamp(t); cl.setDuration(step); await vSource.add(cl); cl.close(); },
+      (t) => onPct(Math.min(99, Math.floor(((t - intro) / total) * 100))));
     vSource.close();
   })();
 
   const audioJob = (async () => {
     if (!aSource) return;
-    const silent = new MB.AudioSample({ data: new Float32Array(Math.round(rate * INTRO_SEC) * ch), format: "f32", numberOfChannels: ch, sampleRate: rate, timestamp: 0 });
-    await aSource.add(silent); silent.close();
+    if (intro > 0) {
+      const silent = new MB.AudioSample({ data: new Float32Array(Math.round(rate * intro) * ch), format: "f32", numberOfChannels: ch, sampleRate: rate, timestamp: 0 });
+      await aSource.add(silent); silent.close();
+    }
     for await (const smp of new MB.AudioSampleSink(aTrack).samples()) {
-      smp.setTimestamp(INTRO_SEC + smp.timestamp - first);
+      smp.setTimestamp(intro + smp.timestamp - first);
       await aSource.add(smp); smp.close();
     }
     aSource.close();
@@ -485,7 +548,25 @@ async function buildCoverVideo(src, img, onPct) {
   await output.finalize();
   const buf = output.target.buffer;
   if (!buf || buf.byteLength < 1000) throw new Error("The new video came out empty.");
-  return new File([buf], "visionary-post-cover.mp4", { type: "video/mp4" });
+  return new File([buf], "visionary-post.mp4", { type: "video/mp4" });
+}
+
+// Walk the decoded frames in order and emit one per tick (tick k is at k*step), from tick n until end.
+async function retime(samples, timeOf, n, step, end, emit, progress) {
+  let prev = null;
+  for await (const smp of samples) {
+    const t = timeOf(smp);
+    const hold = prev || smp;               // before the first frame, hold the first frame
+    while (n * step < t - 1e-6) { await emit(hold, n * step); n++; }
+    if (prev) prev.close();
+    prev = smp;
+    if (progress) progress(t);
+  }
+  if (prev) {
+    while (n * step < end - 1e-6) { await emit(prev, n * step); n++; }
+    prev.close();
+  }
+  return n;
 }
 
 $("disclose").onchange = () => {
@@ -626,17 +707,26 @@ async function send(mode) {
   if (!file) return;
   busy = true; refresh();
   try {
+    await specsReady;
     upFile = file;
     let coverAt = coverMs;
     if (coverImage) {
       setStatus("Adding your cover picture… 0%");
       try {
-        upFile = await buildCoverVideo(file, coverImage, (p) => setStatus("Adding your cover picture… " + p + "%"));
+        upFile = await buildVideo(file, coverImage, (p) => setStatus("Adding your cover picture… " + p + "%"));
       } catch (ex) {
         throw new Error("Couldn't add your cover picture: " + (ex.message || ex) + " Nothing was posted. Choose \"Use a frame instead\" to post with a frame as the cover.");
       }
       if (upFile.size > MAX) throw new Error("With the cover picture the video is over 64 MB. Nothing was posted. Try a shorter clip or use a frame as the cover.");
       coverAt = INTRO_COVER_MS;
+    } else if (specProblems.length) {
+      setStatus("Getting your video ready for TikTok… 0%");
+      try {
+        upFile = await buildVideo(file, null, (p) => setStatus("Getting your video ready for TikTok… " + p + "%"));
+      } catch (ex) {
+        throw new Error("Couldn't rebuild this video for TikTok: " + (ex.message || ex) + " Nothing was posted. Export it from your editor as H.264 MP4 at 30 fps and try again.");
+      }
+      if (upFile.size > MAX) throw new Error("Rebuilt for TikTok, the video is over 64 MB. Nothing was posted. Try a shorter clip.");
     }
     setStatus("Starting…");
     const body = { mode, video_size: upFile.size };
