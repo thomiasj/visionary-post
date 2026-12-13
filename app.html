@@ -69,6 +69,13 @@
   select option { background:#15141c; color:var(--ink); }
   select option:disabled { color:#6d6780; }
   textarea { min-height:96px; resize:vertical; }
+  .cover { margin-top:18px; border-top:1px solid var(--line); padding-top:16px; }
+  .cover h3 { margin:0 0 4px; font-size:16px; }
+  .coverRow { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .coverRow canvas, .coverRow img { width:120px; aspect-ratio:9/16; object-fit:contain; background:#000; border:2px solid var(--gold); border-radius:10px; flex:none; }
+  .coverCtl { flex:1; min-width:180px; }
+  input[type=range] { width:100%; accent-color:var(--gold); }
+  .coverPick { display:inline-block; margin-top:10px; color:var(--gold2); cursor:pointer; text-decoration:underline; }
   .drop { position:relative; display:block; border:1.5px dashed rgba(226,182,76,.45); border-radius:14px; padding:26px 18px; text-align:center; background:rgba(226,182,76,.04); cursor:pointer; }
   .drop:hover { background:rgba(226,182,76,.08); }
   .drop strong { display:block; font-size:17px; margin-bottom:4px; }
@@ -133,6 +140,25 @@
     </label>
     <video id="preview" controls playsinline hidden></video>
     <p id="fileNote" class="note bad" hidden></p>
+    <div class="cover" id="coverBox" hidden>
+      <h3>Cover</h3>
+      <p class="note muted">The cover is the picture people see on your profile before they tap the video.</p>
+      <div class="coverRow">
+        <canvas id="coverCanvas" width="270" height="480" aria-label="Cover preview"></canvas>
+        <img id="coverImgPreview" alt="Your cover picture" hidden>
+        <div class="coverCtl">
+          <div id="frameCtl">
+            <label for="coverRange"><strong>Pick a frame</strong> <span id="coverTime" class="muted">0.0 s</span></label>
+            <input id="coverRange" type="range" min="0" max="0" step="100" value="0">
+          </div>
+          <label class="coverPick" for="coverFile">Or use your own picture (JPG or PNG)</label>
+          <input id="coverFile" type="file" accept="image/jpeg,image/png" hidden>
+          <p id="coverNote" class="note muted"></p>
+          <button id="coverClear" class="secondary" type="button" hidden>Use a frame instead</button>
+        </div>
+      </div>
+      <video id="coverVid" muted playsinline preload="auto" hidden></video>
+    </div>
   </div>
 
   <div class="card" id="postCard" hidden>
@@ -211,6 +237,7 @@ const PRIVACY_NAMES = {
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem("vp_token");
 let creator = null, file = null, duration = 0, busy = false;
+let upFile = null, coverMs = 0, coverImage = null;
 
 async function call(path, body, opts = {}) {
   const r = await fetch(API + "/" + path, {
@@ -307,7 +334,7 @@ $("file").onchange = () => {
   const f = $("file").files[0];
   $("fileNote").hidden = true;
   file = null; duration = 0;
-  if (!f) { $("preview").hidden = true; refresh(); return; }
+  if (!f) { $("preview").hidden = true; $("coverBox").hidden = true; refresh(); return; }
   if (f.size > MAX) {
     $("fileNote").textContent = "This file is over 64 MB. Choose a smaller clip.";
     $("fileNote").hidden = false; refresh(); return;
@@ -316,9 +343,150 @@ $("file").onchange = () => {
   const v = $("preview");
   v.src = URL.createObjectURL(f);
   v.hidden = false;
-  v.onloadedmetadata = () => { duration = v.duration; refresh(); };
+  v.onloadedmetadata = () => { duration = v.duration; setupCover(); refresh(); };
   loadCreator();
 };
+
+// ---- Cover ----
+const INTRO_SEC = 1;          // how long a custom cover picture opens the video
+const INTRO_COVER_MS = 500;   // cover time inside that opening picture
+
+function setupCover() {
+  coverImage = null; coverMs = 0;
+  $("coverFile").value = "";
+  const ms = Math.max(0, Math.floor(duration * 1000) - 100);
+  $("coverRange").max = String(ms);
+  $("coverRange").value = "0";
+  $("coverVid").src = $("preview").src;
+  showFrameMode();
+  $("coverBox").hidden = false;
+  seekCover(0);
+}
+
+function showFrameMode() {
+  $("frameCtl").hidden = false;
+  $("coverCanvas").hidden = false;
+  $("coverImgPreview").hidden = true;
+  $("coverClear").hidden = true;
+  $("coverNote").textContent = "Slide to choose the frame TikTok shows as your cover.";
+}
+
+function seekCover(ms) {
+  coverMs = ms;
+  $("coverTime").textContent = (ms / 1000).toFixed(1) + " s";
+  const cv = $("coverVid");
+  const draw = () => {
+    const c = $("coverCanvas"), ctx = c.getContext("2d");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, c.width, c.height);
+    const w = cv.videoWidth, h = cv.videoHeight;
+    if (!w || !h) return;
+    const s = Math.min(c.width / w, c.height / h);
+    ctx.drawImage(cv, (c.width - w * s) / 2, (c.height - h * s) / 2, w * s, h * s);
+  };
+  cv.onseeked = draw;
+  if (cv.readyState >= 1) cv.currentTime = ms / 1000;
+  else cv.onloadedmetadata = () => { cv.currentTime = ms / 1000; };
+}
+
+$("coverRange").addEventListener("input", () => seekCover(Number($("coverRange").value)));
+
+$("coverFile").onchange = () => {
+  const f = $("coverFile").files[0];
+  if (!f) return;
+  if (!/^image\/(jpeg|png)$/.test(f.type)) { $("coverNote").textContent = "Choose a JPG or PNG picture."; return; }
+  if (!window.VideoEncoder || !window.VideoDecoder || !window.AudioEncoder) {
+    $("coverNote").textContent = "This browser can't build a cover picture into the video. Use Microsoft Edge or Chrome, or pick a frame.";
+    $("coverFile").value = ""; return;
+  }
+  const img = new Image();
+  img.onload = () => {
+    coverImage = img;
+    $("coverImgPreview").src = img.src;
+    $("coverImgPreview").hidden = false;
+    $("coverCanvas").hidden = true;
+    $("frameCtl").hidden = true;
+    $("coverClear").hidden = false;
+    $("coverNote").textContent = "Your picture opens the video for " + INTRO_SEC + " second and becomes the cover. The video is built here in your browser when you post.";
+    refresh();
+  };
+  img.onerror = () => { $("coverNote").textContent = "That picture couldn't be opened. Try another JPG or PNG."; };
+  img.src = URL.createObjectURL(f);
+};
+
+$("coverClear").onclick = () => {
+  coverImage = null; $("coverFile").value = "";
+  showFrameMode(); seekCover(Number($("coverRange").value)); refresh();
+};
+
+// Build a new MP4: the cover picture for INTRO_SEC, then the original clip and its sound.
+async function buildCoverVideo(src, img, onPct) {
+  const MB = await import("./vendor/mediabunny.min.mjs");
+  const input = new MB.Input({ source: new MB.BlobSource(src), formats: MB.ALL_FORMATS });
+  const vTrack = await input.getPrimaryVideoTrack();
+  if (!vTrack) throw new Error("No video track found in this clip.");
+  const aTrack = await input.getPrimaryAudioTrack();
+  const total = await input.computeDuration();
+  const first = await input.getFirstTimestamp();
+  let W = vTrack.displayWidth || vTrack.codedWidth, H = vTrack.displayHeight || vTrack.codedHeight;
+  W -= W % 2; H -= H % 2;
+  const fpsGuess = 30;
+
+  // Keep the result under TikTok's 64 MB limit.
+  const bitrate = Math.max(1500000, Math.min(8000000, Math.floor((55 * 8 * 1e6) / (total + INTRO_SEC)) - 192000));
+  if (!(await MB.canEncodeVideo("avc", { width: W, height: H, bitrate }))) throw new Error("This computer's browser can't encode H.264 video at " + W + "x" + H + ".");
+  const vSource = new MB.VideoSampleSource({ codec: "avc", bitrate, keyFrameInterval: 2, sizeChangeBehavior: "contain" });
+  const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: "in-memory" }), target: new MB.BufferTarget() });
+  output.addVideoTrack(vSource, { frameRate: fpsGuess });
+
+  let aSource = null, ch = 2, rate = 48000;
+  if (aTrack) {
+    ch = await aTrack.getNumberOfChannels();
+    rate = await aTrack.getSampleRate();
+    if (!(await MB.canEncodeAudio("aac", { numberOfChannels: ch, sampleRate: rate, bitrate: 160000 }))) throw new Error("This computer's browser can't encode AAC sound.");
+    aSource = new MB.AudioSampleSource({ codec: "aac", bitrate: 160000 });
+    output.addAudioTrack(aSource);
+  }
+  await output.start();
+
+  // The opening picture, letterboxed to the clip's size.
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  const s = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+  ctx.drawImage(img, (W - img.naturalWidth * s) / 2, (H - img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
+
+  const videoJob = (async () => {
+    const step = 1 / fpsGuess;
+    for (let t = 0; t < INTRO_SEC - 1e-6; t += step) {
+      const fr = new MB.VideoSample(c, { timestamp: t, duration: step });
+      await vSource.add(fr); fr.close();
+    }
+    for await (const smp of new MB.VideoSampleSink(vTrack).samples()) {
+      smp.setTimestamp(INTRO_SEC + smp.timestamp - first);
+      await vSource.add(smp);
+      onPct(Math.min(99, Math.floor(((smp.timestamp - INTRO_SEC) / total) * 100)));
+      smp.close();
+    }
+    vSource.close();
+  })();
+
+  const audioJob = (async () => {
+    if (!aSource) return;
+    const silent = new MB.AudioSample({ data: new Float32Array(Math.round(rate * INTRO_SEC) * ch), format: "f32", numberOfChannels: ch, sampleRate: rate, timestamp: 0 });
+    await aSource.add(silent); silent.close();
+    for await (const smp of new MB.AudioSampleSink(aTrack).samples()) {
+      smp.setTimestamp(INTRO_SEC + smp.timestamp - first);
+      await aSource.add(smp); smp.close();
+    }
+    aSource.close();
+  })();
+
+  await Promise.all([videoJob, audioJob]);
+  await output.finalize();
+  const buf = output.target.buffer;
+  if (!buf || buf.byteLength < 1000) throw new Error("The new video came out empty.");
+  return new File([buf], "visionary-post-cover.mp4", { type: "video/mp4" });
+}
 
 $("disclose").onchange = () => {
   $("discloseBox").hidden = !$("disclose").checked;
@@ -388,7 +556,7 @@ function putWithProgress(url, headers, label) {
     x.onload = () => resolve({ status: x.status, text: x.responseText });
     x.onerror = () => reject(new Error("network"));
     x.ontimeout = () => reject(new Error("timeout"));
-    x.send(file);
+    x.send(upFile);
   });
 }
 
@@ -400,8 +568,8 @@ async function uploadReceived(publishId) {
 }
 
 async function upload(uploadUrl, publishId) {
-  const n = file.size;
-  const type = file.type || "video/mp4";
+  const n = upFile.size;
+  const type = upFile.type || "video/mp4";
   // 1. Straight from this browser to TikTok: fastest, no middle step to time out.
   try {
     const r = await putWithProgress(uploadUrl, { "Content-Type": type, "Content-Range": "bytes 0-" + (n - 1) + "/" + n }, "Uploading to TikTok…");
@@ -458,8 +626,20 @@ async function send(mode) {
   if (!file) return;
   busy = true; refresh();
   try {
+    upFile = file;
+    let coverAt = coverMs;
+    if (coverImage) {
+      setStatus("Adding your cover picture… 0%");
+      try {
+        upFile = await buildCoverVideo(file, coverImage, (p) => setStatus("Adding your cover picture… " + p + "%"));
+      } catch (ex) {
+        throw new Error("Couldn't add your cover picture: " + (ex.message || ex) + " Nothing was posted. Choose \"Use a frame instead\" to post with a frame as the cover.");
+      }
+      if (upFile.size > MAX) throw new Error("With the cover picture the video is over 64 MB. Nothing was posted. Try a shorter clip or use a frame as the cover.");
+      coverAt = INTRO_COVER_MS;
+    }
     setStatus("Starting…");
-    const body = { mode, video_size: file.size };
+    const body = { mode, video_size: upFile.size };
     if (mode === "direct") {
       const branded = $("brandedContent").checked;
       body.post_info = {
@@ -470,7 +650,9 @@ async function send(mode) {
         disable_stitch: !$("allowStitch").checked,
         brand_content_toggle: $("disclose").checked && branded,
         brand_organic_toggle: $("disclose").checked && $("yourBrand").checked,
+        video_cover_timestamp_ms: Math.max(0, Math.round(coverAt)),
       };
+      body.video_duration_ms = Math.round((duration + (coverImage ? INTRO_SEC : 0)) * 1000);
     }
     const init = await call("init", body);
     const e = tiktokError(init.data);
