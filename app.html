@@ -372,14 +372,66 @@ function setStatus(text, cls) {
   $("status").textContent = text;
 }
 
-async function upload(uploadUrl) {
-  const r = await fetch(API + "/upload", {
-    method: "PUT",
-    headers: { "Authorization": "Bearer " + token, "Content-Type": file.type || "video/mp4", "X-Upload-Url": uploadUrl },
-    body: file,
+// Send the file with progress. Resolves with the HTTP status; rejects on network error or timeout.
+function putWithProgress(url, headers, label) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
+    x.timeout = 20 * 60 * 1000;
+    x.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) {
+        const pct = Math.floor((ev.loaded / ev.total) * 100);
+        setStatus(label + " " + pct + "% (" + (ev.loaded / 1048576).toFixed(1) + " of " + (ev.total / 1048576).toFixed(1) + " MB)");
+      }
+    };
+    x.onload = () => resolve({ status: x.status, text: x.responseText });
+    x.onerror = () => reject(new Error("network"));
+    x.ontimeout = () => reject(new Error("timeout"));
+    x.send(file);
   });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error("Upload to TikTok failed (" + (d.status || r.status) + ").");
+}
+
+async function uploadReceived(publishId) {
+  // After a browser-side error, ask TikTok whether the file arrived anyway.
+  const r = await call("status", { publish_id: publishId });
+  const st = r.data && r.data.data && r.data.data.status;
+  return !!st && st !== "PROCESSING_UPLOAD" && st !== "FAILED";
+}
+
+async function upload(uploadUrl, publishId) {
+  const n = file.size;
+  const type = file.type || "video/mp4";
+  // 1. Straight from this browser to TikTok: fastest, no middle step to time out.
+  try {
+    const r = await putWithProgress(uploadUrl, { "Content-Type": type, "Content-Range": "bytes 0-" + (n - 1) + "/" + n }, "Uploading to TikTok…");
+    if (r.status >= 200 && r.status < 300) return;
+    throw new Error("TikTok refused the upload (" + r.status + ").");
+  } catch (ex) {
+    if (ex.message === "timeout") throw new Error("The upload took too long. Your internet upload speed may be busy (a live stream uses it too). Try again, or try a smaller clip.");
+    if (ex.message !== "network") throw ex;
+    if (await uploadReceived(publishId)) return;
+  }
+  // 2. Fallback: stream it through Visionary Post's server to TikTok.
+  let r;
+  try {
+    r = await putWithProgress(API + "/upload", {
+      "Authorization": "Bearer " + token, "Content-Type": type, "X-Upload-Url": uploadUrl, "X-Upload-Size": String(n),
+    }, "Uploading…");
+  } catch (ex) {
+    if (await uploadReceived(publishId)) return;
+    throw new Error(ex.message === "timeout"
+      ? "The upload took too long. Your internet upload speed may be busy (a live stream uses it too). Try again, or try a smaller clip."
+      : "The upload was cut off before it finished. Check your connection and press Post again.");
+  }
+  if (r.status === 504 || r.status === 546) {
+    if (await uploadReceived(publishId)) return;
+    throw new Error("The upload took too long to reach TikTok. Your internet upload speed may be busy (a live stream uses it too). Try again, or try a smaller clip.");
+  }
+  if (r.status < 200 || r.status >= 300) {
+    let d = {}; try { d = JSON.parse(r.text); } catch (e) {}
+    throw new Error("Upload to TikTok failed (" + (d.status || r.status) + ").");
+  }
 }
 
 async function track(publishId, mode) {
@@ -424,8 +476,8 @@ async function send(mode) {
     const e = tiktokError(init.data);
     const d = init.data && init.data.data;
     if (e || !d || !d.upload_url) throw new Error(e || "TikTok didn't accept the post.");
-    setStatus("Uploading your video…");
-    await upload(d.upload_url);
+    setStatus("Uploading your video… 0%");
+    await upload(d.upload_url, d.publish_id);
     await track(d.publish_id, mode);
   } catch (ex) {
     setStatus(ex.message || String(ex), "bad");
