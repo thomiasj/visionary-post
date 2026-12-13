@@ -4,45 +4,114 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>App: Visionary Post</title>
+<title>Visionary Post: post your game clips to TikTok</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 64 64' aria-hidden='true'%3E%3Cdefs%3E%3ClinearGradient id='fv' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f8dc86'/%3E%3Cstop offset='.55' stop-color='%23e2b64c'/%3E%3Cstop offset='1' stop-color='%23a87a22'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='%23141219' stroke='url(%23fv)' stroke-width='2'/%3E%3Cpath d='M15 17h9.5L32 39.5 39.5 17H49L36.5 49h-9z' fill='url(%23fv)'/%3E%3C/svg%3E">
 <style>
-  :root { --ink:#16131f; --muted:#6b6680; --line:#e6e3f0; --accent:#5b3fd6; --bad:#b3261e; --ok:#1e7a3a; }
+  :root {
+    --bg:#0a0a0f; --panel:#14131b; --panel2:#1b1a24; --line:#2b2836; --ink:#efeaf6; --muted:#a19bb2;
+    --gold:#e2b64c; --gold2:#f6d77e; --gold3:#b8862a; --bad:#ff7a70; --ok:#6fd39a;
+  }
   * { box-sizing:border-box; }
-  body { margin:0 auto; max-width:760px; padding:24px; font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); }
-  h1 { font-size:30px; margin:8px 0 4px; } h2 { font-size:20px; margin:26px 0 8px; }
-  .muted { color:var(--muted); font-size:15px; }
-  .card { border:1px solid var(--line); border-radius:12px; padding:18px; margin:16px 0; }
-  .who { display:flex; align-items:center; gap:12px; }
-  .who img { width:44px; height:44px; border-radius:50%; background:#eee; }
-  button { font:inherit; padding:10px 18px; border-radius:10px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
-  button.secondary { background:#fff; color:var(--accent); }
-  button:disabled { opacity:.45; cursor:not-allowed; }
-  label.row { display:flex; align-items:center; gap:10px; margin:8px 0; }
-  label.row.off { color:var(--muted); }
-  select, textarea, input[type=file] { font:inherit; width:100%; }
-  select, textarea { padding:8px; border:1px solid var(--line); border-radius:8px; }
-  textarea { min-height:80px; }
-  video { width:100%; max-height:420px; background:#000; border-radius:10px; margin-top:10px; }
-  .note { font-size:15px; margin:6px 0 0; }
+  html { background:var(--bg); }
+  body { margin:0; min-height:100vh; color:var(--ink); font:16px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+    background:radial-gradient(900px 480px at 50% -120px, rgba(226,182,76,.16), transparent 70%), var(--bg); }
+  a { color:var(--gold2); }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 28px; }
+  .topbar { border-bottom:1px solid var(--line); background:rgba(10,10,15,.75); backdrop-filter:blur(8px); position:sticky; top:0; z-index:5; }
+  .topbar .wrap { display:flex; align-items:center; justify-content:space-between; height:68px; }
+  .brand { display:flex; align-items:center; gap:12px; color:var(--ink); text-decoration:none; }
+  .brand svg { width:38px; height:38px; display:block; }
+  .brand b { font-size:19px; letter-spacing:.2px; }
+  .brand small { display:block; color:var(--muted); font-size:12px; letter-spacing:1.6px; text-transform:uppercase; margin-top:-2px; }
+  .chip { display:flex; align-items:center; gap:10px; padding:6px 14px 6px 6px; border:1px solid var(--line); border-radius:999px; background:var(--panel); font-size:14px; }
+  .chip img { width:28px; height:28px; border-radius:50%; background:#2a2833; }
+  main { padding:34px 0 20px; }
+  h1 { font-size:40px; line-height:1.12; margin:0 0 12px; letter-spacing:-.5px; }
+  h1 .g, .g { background:linear-gradient(90deg,var(--gold2),var(--gold)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:1.4px; color:var(--muted); margin:22px 0 10px; font-weight:600; }
+  .pagehead { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin:4px 0 6px; }
+  .pagehead h2 { margin:0; }
+  .muted { color:var(--muted); font-size:14px; }
+  .card { background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:16px; padding:22px; margin:0 0 18px;
+    box-shadow:0 10px 30px rgba(0,0,0,.35); }
+  .card > h2:first-child { margin-top:0; }
+  .hero { max-width:640px; margin:40px auto 10px; text-align:center; }
+  .hero .mark { width:84px; height:84px; margin:0 auto 22px; display:block; filter:drop-shadow(0 8px 24px rgba(226,182,76,.35)); }
+  .hero p { color:var(--muted); font-size:18px; margin:0 0 26px; }
+  .hero .note { font-size:14px; margin-top:16px; }
+  .trust { display:flex; justify-content:center; gap:22px; flex-wrap:wrap; margin:30px 0 0; color:var(--muted); font-size:14px; }
+  .trust span::before { content:"¹3"; color:var(--gold); margin-right:7px; font-weight:700; }
+  .who { display:flex; align-items:center; gap:14px; }
+  .who img { width:52px; height:52px; border-radius:50%; background:#2a2833; border:2px solid var(--gold); }
+  .who strong { font-size:18px; }
+  .badge { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ok); }
+  .badge::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ok); }
+  .compose { display:grid; grid-template-columns:1fr; gap:18px; align-items:start; }
+  .compose:has(#postCard:not([hidden])) { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); }
+  .compose .card { margin:0; }
+  @media (max-width:860px) { .compose:has(#postCard:not([hidden])) { grid-template-columns:1fr; } h1 { font-size:32px; } }
+  button { font:inherit; font-weight:600; padding:12px 22px; border-radius:12px; cursor:pointer; border:1px solid transparent;
+    background:linear-gradient(180deg,var(--gold2),var(--gold) 55%,var(--gold3)); color:#1a1305; box-shadow:0 6px 18px rgba(226,182,76,.25);
+    transition:transform .08s ease, box-shadow .15s ease, filter .15s ease; }
+  button:hover:not(:disabled) { filter:brightness(1.06); box-shadow:0 8px 24px rgba(226,182,76,.35); }
+  button:active:not(:disabled) { transform:translateY(1px); }
+  button.secondary { background:transparent; color:var(--gold2); border-color:rgba(226,182,76,.55); box-shadow:none; }
+  button.secondary:hover:not(:disabled) { background:rgba(226,182,76,.08); }
+  button.big { font-size:18px; padding:15px 30px; }
+  button:disabled { opacity:.4; cursor:not-allowed; box-shadow:none; }
+  label.row { display:flex; align-items:flex-start; gap:10px; margin:9px 0; cursor:pointer; }
+  label.row.off { color:var(--muted); cursor:not-allowed; }
+  input[type=checkbox] { accent-color:var(--gold); width:18px; height:18px; margin-top:3px; flex:none; }
+  .checks { display:flex; gap:22px; flex-wrap:wrap; }
+  .checks label.row { margin:4px 0; }
+  select, textarea { font:inherit; width:100%; color:var(--ink); background:#0f0e15; border:1px solid var(--line); border-radius:10px; padding:11px 12px; }
+  select:focus, textarea:focus { outline:none; border-color:var(--gold); box-shadow:0 0 0 3px rgba(226,182,76,.18); }
+  select option { background:#15141c; color:var(--ink); }
+  select option:disabled { color:#6d6780; }
+  textarea { min-height:96px; resize:vertical; }
+  .drop { position:relative; display:block; border:1.5px dashed rgba(226,182,76,.45); border-radius:14px; padding:26px 18px; text-align:center; background:rgba(226,182,76,.04); cursor:pointer; }
+  .drop:hover { background:rgba(226,182,76,.08); }
+  .drop strong { display:block; font-size:17px; margin-bottom:4px; }
+  .drop input[type=file] { display:block; margin:12px auto 0; color:var(--muted); font:inherit; font-size:14px; max-width:100%; }
+  .drop input[type=file]::file-selector-button { font:inherit; font-weight:600; margin-right:12px; padding:8px 14px; border-radius:10px; border:1px solid rgba(226,182,76,.55); background:transparent; color:var(--gold2); cursor:pointer; }
+  video { width:100%; max-height:460px; background:#000; border-radius:12px; margin-top:14px; border:1px solid var(--line); }
+  .note { font-size:14px; margin:8px 0 0; }
   .bad { color:var(--bad); } .ok { color:var(--ok); }
+  #postingTo { margin:0 0 4px; font-size:15px; }
+  #nickname { color:var(--gold2); font-weight:600; }
   .toggle { display:flex; justify-content:space-between; align-items:center; gap:12px; }
-  .indent { margin-left:28px; }
-  .actions { display:flex; gap:12px; flex-wrap:wrap; margin-top:12px; }
-  #status { white-space:pre-line; }
-  footer { margin-top:40px; border-top:1px solid var(--line); padding-top:16px; font-size:15px; display:flex; gap:18px; flex-wrap:wrap; }
+  #disclose { appearance:none; -webkit-appearance:none; width:46px; height:26px; border-radius:999px; background:#34313f; position:relative; cursor:pointer; margin:0; transition:background .15s; }
+  #disclose::after { content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:left .15s; }
+  #disclose:checked { background:var(--gold); }
+  #disclose:checked::after { left:23px; }
+  .indent { margin:10px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:#100f16; }
+  #discloseLabel:not(:empty) { color:var(--gold2); }
+  #consent { color:var(--muted); padding-top:14px; border-top:1px solid var(--line); margin-top:18px; }
+  .actions { display:flex; gap:12px; flex-wrap:wrap; margin-top:14px; }
+  #status { white-space:pre-line; font-size:15px; }
+  #statusCard { border-color:rgba(226,182,76,.45); }
+  footer { border-top:1px solid var(--line); margin-top:30px; }
+  footer .wrap { padding-top:18px; padding-bottom:28px; font-size:14px; display:flex; gap:20px; flex-wrap:wrap; color:var(--muted); }
+  footer a { color:var(--muted); text-decoration:none; } footer a:hover { color:var(--gold2); }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
-<p><a href="./">Visionary Post</a></p>
+<header class="topbar"><div class="wrap">
+  <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="vg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8dc86"/><stop offset=".55" stop-color="#e2b64c"/><stop offset="1" stop-color="#a87a22"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="#141219" stroke="url(#vg1)" stroke-width="2"/><path d="M15 17h9.5L32 39.5 39.5 17H49L36.5 49h-9z" fill="url(#vg1)"/></svg><span><b>Visionary Post</b><small>by Visionary Studios</small></span></a>
+  <div class="chip" id="topChip" hidden><img id="topAvatar" alt=""><span id="topName"></span></div>
+</div></header>
+<main class="wrap">
 
 <!-- Signed out -->
-<section id="signedOut">
-  <h1>Post your game clips to TikTok</h1>
+<section id="signedOut" class="hero">
+  <span class="mark"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8dc86"/><stop offset=".55" stop-color="#e2b64c"/><stop offset="1" stop-color="#a87a22"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="#141219" stroke="url(#vg2)" stroke-width="2"/><path d="M15 17h9.5L32 39.5 39.5 17H49L36.5 49h-9z" fill="url(#vg2)"/></svg></span>
+  <h1>Post your game clips to <span class="g">TikTok</span></h1>
   <p>Connect your TikTok account to post a clip, or send it to your TikTok drafts to finish in the app.</p>
-  <button id="connect">Continue with TikTok</button>
+  <button id="connect" class="big">Continue with TikTok</button>
   <p class="note muted">You'll sign in on TikTok's own page. We never see your TikTok password.</p>
   <p id="signinError" class="note bad" hidden></p>
+  <div class="trust"><span>Free, no watermark</span><span>Nothing posts until you press Post</span><span>Disconnect any time</span></div>
 </section>
 
 <!-- Signed in -->
@@ -51,15 +120,17 @@
     <img id="avatar" alt="">
     <div>
       <div><strong id="displayName">…</strong></div>
-      <div class="muted">Connected TikTok account</div>
+      <div class="badge">Connected TikTok account</div>
     </div>
   </div>
 
   <h2>New post</h2>
+  <div class="compose">
   <div class="card">
-    <label for="file"><strong>Video</strong></label>
-    <input id="file" type="file" accept="video/mp4,video/quicktime,video/webm">
-    <p class="note muted">MP4, MOV or WebM, up to 64 MB.</p>
+    <label class="drop" for="file"><strong>Video</strong>
+      <span class="muted">MP4, MOV or WebM, up to 64 MB.</span>
+      <input id="file" type="file" accept="video/mp4,video/quicktime,video/webm">
+    </label>
     <video id="preview" controls playsinline hidden></video>
     <p id="fileNote" class="note bad" hidden></p>
   </div>
@@ -78,9 +149,11 @@
     <p id="privacyNote" class="note muted" hidden></p>
 
     <h2>Allow users to</h2>
+    <div class="checks">
     <label class="row" id="rowComment"><input type="checkbox" id="allowComment"> Comment</label>
     <label class="row" id="rowDuet"><input type="checkbox" id="allowDuet"> Duet</label>
     <label class="row" id="rowStitch"><input type="checkbox" id="allowStitch"> Stitch</label>
+    </div>
 
     <h2 class="toggle"><span>Disclose video content</span><input type="checkbox" id="disclose"></h2>
     <p class="note muted">Turn on to disclose that this video promotes goods or services in exchange for something of value. Your video could promote yourself, a third party, or both.</p>
@@ -98,6 +171,7 @@
     </div>
     <p id="postHint" class="note muted"></p>
   </div>
+  </div>
 
   <div class="card" id="statusCard" hidden>
     <strong>Status</strong>
@@ -113,11 +187,14 @@
   </div>
 </section>
 
-<footer>
+</main>
+<footer><div class="wrap">
+  <span>&copy; 2026 Visionary Studios</span>
   <a href="./">Home</a>
   <a href="terms.html">Terms of Service</a>
   <a href="privacy.html">Privacy Policy</a>
-</footer>
+  <span>Not affiliated with or endorsed by TikTok.</span>
+</div></footer>
 
 <script>
 const API = "https://rbkdrbbezbueqbhdtkpf.supabase.co/functions/v1/visionary-post";
@@ -179,7 +256,9 @@ async function start() {
   const u = me.data && me.data.data && me.data.data.user;
   if (u) {
     $("displayName").textContent = u.display_name || "Your TikTok account";
-    if (u.avatar_url) $("avatar").src = u.avatar_url;
+    if (u.avatar_url) { $("avatar").src = u.avatar_url; $("topAvatar").src = u.avatar_url; }
+    $("topName").textContent = u.display_name || "Your TikTok account";
+    $("topChip").hidden = false;
   } else if (tiktokError(me.data)) {
     $("displayName").textContent = "Couldn't load your profile: " + tiktokError(me.data);
   }
